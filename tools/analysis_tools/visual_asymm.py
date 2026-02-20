@@ -311,7 +311,7 @@ def visualize_sample_asymm(nusc: NuScenes,
                         gt_boxes: Dict[str, List[Box]],
                         pred_boxes: Dict[str, List[Box]],
                         nsweeps: int = 1,
-                        conf_th: float = 0.0,
+                        conf_th: float = 0.15,
                         eval_range: float = 50,
                         pc_range: list = [-30.72, -61.44, -5.0, 71.68, 20.48, 3.0],
                         verbose: bool = True,
@@ -354,30 +354,35 @@ def visualize_sample_asymm(nusc: NuScenes,
     boxes_est = []
     for box in boxes_est_global:
         b = box.copy()
-
-        # Add scores to EST boxes.
         b.score = box.score
-
         b.translate(-np.array(pose_record['translation']))
         b.rotate(Quaternion(pose_record['rotation']).inverse)
         b.translate(-np.array(cs_record['translation']))
         b.rotate(Quaternion(cs_record['rotation']).inverse)
         boxes_est.append(b)
 
-
     # Get point cloud in lidar frame.
     pc, _ = LidarPointCloud.from_file_multisweep(nusc, sample_rec, 'LIDAR_TOP', 'LIDAR_TOP', nsweeps=nsweeps)
 
     # Init axes.
     _, ax = plt.subplots(1, 1, figsize=(9, 9))
-
+    
     # Show point cloud.
-    eval_range = pc_range[3]
+    x_min, y_min, _, x_max, y_max, _ = pc_range
+    max_dist = max(abs(x_min), abs(x_max), abs(y_min), abs(y_max))
     points = view_points(pc.points[:3, :], np.eye(4), normalize=False)
     dists = np.sqrt(np.sum(pc.points[:2, :] ** 2, axis=0))
-    colors = np.minimum(1, dists / eval_range)
+    colors = np.minimum(1, dists / max_dist)
     ax.scatter(points[0, :], points[1, :], c=colors, s=0.2)
 
+    # Draw circle
+    for d in range(20, int(max_dist) + 20, 20):
+        ax.add_artist(plt.Circle((0, 0), d, color='gray', fill=False, linestyle='--', alpha=0.3))
+        text_x = d * np.cos(np.pi/4)
+        text_y = d * np.sin(np.pi/4)
+        if (y_min <= text_x <= y_max) and (x_min <= text_y <= x_max):
+            ax.text(text_x, text_y, f'{d}m', color='gray', fontsize=8)
+    
     # Show ego vehicle.
     ax.plot(0, 0, 'x', color='black')
 
@@ -394,15 +399,14 @@ def visualize_sample_asymm(nusc: NuScenes,
 
     # Add legend.
     if display_legend:
-        ax.legend(['GT', 'EST'], loc='upper right', labels=['GT', 'EST'],
+        ax.legend(loc='upper right', labels=['GT', 'EST'],
                 handles=[mpatches.Patch(color='g'), mpatches.Patch(color='b')])
 
     # Limit visible range.     
-    # pc_range = [x_min, y_min, z_min, x_max, y_max, z_max]
-    # Slightly bigger to include boxes that extend beyond the range +3, -3
-    ax.set_xlim(pc_range[1] - 3, pc_range[4] + 3)
-    ax.set_ylim(pc_range[0] - 3, pc_range[3] + 3)
+    ax.set_xlim(y_min-3, y_max+3)
+    ax.set_ylim(x_min-3, x_max+3)
     
+    ax.set_aspect('equal')
 
     # Show / save plot.    
     if verbose:
